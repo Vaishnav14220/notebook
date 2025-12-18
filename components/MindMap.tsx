@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ReactFlow, { 
   Node, 
   Edge, 
@@ -8,10 +8,13 @@ import ReactFlow, {
   Background, 
   useNodesState, 
   useEdgesState,
-  MarkerType,
   BackgroundVariant
 } from 'reactflow';
 import 'reactflow/dist/style.css';
+
+// Keep these stable to avoid React Flow warning #002 in React dev StrictMode.
+const stableNodeTypes = {};
+const stableEdgeTypes = {};
 
 const initialNodes: Node[] = [
   { 
@@ -39,6 +42,25 @@ interface MindMapProps {
 export function MindMap({ data, nodes: initialNodesProp = initialNodes, edges: initialEdgesProp = initialEdges }: MindMapProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodesProp);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdgesProp);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [hasSize, setHasSize] = useState(false);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      setHasSize(rect.width > 0 && rect.height > 0);
+    };
+
+    update();
+
+    // Avoid React Flow warning #004 when the panel is hidden (display:none on mobile tabs).
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!data) return;
@@ -94,17 +116,25 @@ export function MindMap({ data, nodes: initialNodesProp = initialNodes, edges: i
   }, [data, setNodes, setEdges]);
 
   return (
-    <div className="w-full h-full bg-gray-50 rounded-lg overflow-hidden border border-gray-200">
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        fitView
-      >
-        <Background color="#9ca3af" gap={40} size={2} variant={BackgroundVariant.Dots} />
-        <Controls className="!bg-white !border-gray-200 !text-black [&>button]:!border-gray-200 [&>button:hover]:!bg-gray-100 [&>button]:!fill-black" />
-      </ReactFlow>
+    <div
+      ref={containerRef}
+      className="w-full h-full bg-gray-50 rounded-lg overflow-hidden border border-gray-200"
+    >
+      {hasSize ? (
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          nodeTypes={stableNodeTypes}
+          edgeTypes={stableEdgeTypes}
+          style={{ width: "100%", height: "100%" }}
+          fitView
+        >
+          <Background color="#9ca3af" gap={40} size={2} variant={BackgroundVariant.Dots} />
+          <Controls className="!bg-white !border-gray-200 !text-black [&>button]:!border-gray-200 [&>button:hover]:!bg-gray-100 [&>button]:!fill-black" />
+        </ReactFlow>
+      ) : null}
     </div>
   );
 }

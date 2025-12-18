@@ -7,6 +7,7 @@ export interface Source {
   addedAt: number;
   status: "idle" | "loading" | "success" | "error";
   error?: string;
+  fileSearchDocumentName?: string; // Gemini File Search document reference
 }
 
 export interface Message {
@@ -14,6 +15,16 @@ export interface Message {
   role: "user" | "assistant";
   content: string;
   timestamp: number;
+  citations?: Citation[];
+}
+
+export interface Citation {
+  startIndex: number;
+  endIndex: number;
+  source: {
+    title?: string;
+    uri?: string;
+  };
 }
 
 export interface ChatState {

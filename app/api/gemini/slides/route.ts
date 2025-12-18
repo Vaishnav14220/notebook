@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenerativeAI } from "@google/generative-ai";
 import { Source } from "@/lib/types";
 
-const DEFAULT_MODEL = "gemini-3-pro-image-preview"; // Exact match from user example
+// Slide outlines are text-only structured JSON. Use a text model (image models are not appropriate here).
+const DEFAULT_MODEL = process.env.GEMINI_SLIDES_MODEL || "gemini-3-pro-preview";
 
 function buildContentFromSources(sources: Source[], maxChars = 5000) {
   const payload = sources
@@ -32,9 +33,8 @@ export async function POST(request: NextRequest) {
     }
 
     // Initialize Google GenAI
-    const ai = new GoogleGenAI({ apiKey });
-    
-    const model = DEFAULT_MODEL;
+    const genAI = new GoogleGenerativeAI(apiKey);
+    const model = genAI.getGenerativeModel({ model: DEFAULT_MODEL });
     
     const sourceContent = buildContentFromSources(sources);
     
@@ -62,21 +62,13 @@ Instructions:
 
 Return ONLY the JSON, no other text.`;
 
-    // Create chat and send message
-    const chat = ai.chats.create({
-      model: model,
+    const result = await model.generateContent({
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: {
+        responseMimeType: "application/json",
+      },
     });
-
-    const response = await chat.sendMessage({ message: prompt });
-
-    // Extract the generated text from response
-    const parts = response.candidates?.[0]?.content?.parts;
-    if (!parts || parts.length === 0) {
-      console.error("[Slides] No content parts in response");
-      throw new Error("No content generated");
-    }
-
-    const generatedText = parts.find((part: any) => part.text)?.text;
+    const generatedText = result.response.text();
     if (!generatedText) {
       console.error("[Slides] No text in response parts");
       throw new Error("No text content generated");

@@ -51,12 +51,63 @@ export async function POST(request: NextRequest) {
       totalPages = result.totalPages;
     }
 
+    // Upload extracted text to Gemini File Search so chat can cite it.
+    let fileSearchDocumentName: string | null = null;
+    const geminiApiKey = process.env.GEMINI_API_KEY;
+
+    if (geminiApiKey && text.trim()) {
+      try {
+        const origin = new URL(request.url).origin;
+        const storeRes = await fetch(`${origin}/api/file-search-store`);
+        const storeData = await storeRes.json();
+
+        if (storeRes.ok && storeData.name) {
+          const title = file.name.replace(/\.(pdf|txt)$/i, "");
+          const uploadUrl = `https://generativelanguage.googleapis.com/upload/v1beta/${storeData.name}:uploadDocument?key=${geminiApiKey}`;
+          const boundary = "----WebKitFormBoundary" + Math.random().toString(36);
+
+          const fileContent = `Title: ${title}\n\nFilename: ${file.name}\n\n${text}`;
+          const body = [
+            `--${boundary}`,
+            'Content-Disposition: form-data; name="metadata"',
+            "Content-Type: application/json; charset=UTF-8",
+            "",
+            JSON.stringify({ displayName: title }),
+            `--${boundary}`,
+            `Content-Disposition: form-data; name="file"; filename="${title}.txt"`,
+            "Content-Type: text/plain",
+            "",
+            fileContent,
+            `--${boundary}--`,
+          ].join("\r\n");
+
+          const uploadRes = await fetch(uploadUrl, {
+            method: "POST",
+            headers: {
+              "Content-Type": `multipart/related; boundary=${boundary}`,
+            },
+            body,
+          });
+
+          if (uploadRes.ok) {
+            const uploadData = await uploadRes.json();
+            fileSearchDocumentName = uploadData.document?.name || null;
+          } else {
+            console.error("[Upload] File Search upload failed:", await uploadRes.text());
+          }
+        }
+      } catch (fsError) {
+        console.error("[Upload] File Search error:", fsError);
+      }
+    }
+
     return NextResponse.json({
       title: file.name.replace(/\.(pdf|txt)$/i, ""),
       text: text,
       content: text,
       filename: file.name,
       pages: totalPages,
+      fileSearchDocumentName,
     });
   } catch (error) {
     console.error("[Upload] Error:", error);

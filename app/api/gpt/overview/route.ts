@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { GoogleGenerativeAI } from "@google/generative-ai";
 import { Source } from "@/lib/types";
 
-const OPENAI_API_URL = "https://api.openai.com/v1/chat/completions";
-const DEFAULT_MODEL = "gpt-4o-mini";
+const DEFAULT_MODEL = "gemini-3-pro-preview";
 
 function buildContentFromSources(sources: Source[], maxChars = 4000) {
   const payload = sources
@@ -22,53 +22,32 @@ export async function POST(request: NextRequest) {
   try {
     const { notebookId, sources } = await request.json();
 
-    const apiKey = process.env.OPENAI_API_KEY;
+    const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      console.error("[Overview] OpenAI API key is missing");
+      console.error("[Overview] Gemini API key is missing");
       return NextResponse.json(
-        { error: "OpenAI API key is missing" },
+        { error: "Gemini API key is missing" },
         { status: 500 }
       );
     }
 
-    const model = process.env.OPENAI_SUMMARY_MODEL || DEFAULT_MODEL;
+    // Initialize Google GenAI
+    const genAI = new GoogleGenerativeAI(apiKey);
+    const model = genAI.getGenerativeModel({ model: DEFAULT_MODEL });
     const content = buildContentFromSources(sources, 3000);
 
-    const response = await fetch(OPENAI_API_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
+    const prompt = 'You summarize user-provided extracts. Respond with JSON {"bullets": string[], "keyStats": string[]}. Be concise, bullet-first, cite source numbers like (Source 1).\n\n' + content;
+
+    const response = await model.generateContent({
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        maxOutputTokens: 512,
       },
-      body: JSON.stringify({
-        model,
-        max_completion_tokens: 512,
-        messages: [
-          {
-            role: "system",
-            content:
-              'You summarize user-provided extracts. Respond with JSON {"bullets": string[], "keyStats": string[]}. Be concise, bullet-first, cite source numbers like (Source 1).',
-          },
-          {
-            role: "user",
-            content,
-          },
-        ],
-        response_format: { type: "json_object" },
-      }),
     });
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error("[Overview] OpenAI API error:", errorText);
-      return NextResponse.json(
-        { error: errorText || "Failed to generate overview" },
-        { status: response.status }
-      );
-    }
-
-    const data = await response.json();
-    const parsed = JSON.parse(data.choices?.[0]?.message?.content || "{}");
+    const rawContent = response.response.text();
+    const parsed = JSON.parse(rawContent);
 
     return NextResponse.json({
       notebookId,

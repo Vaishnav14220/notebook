@@ -24,6 +24,7 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+devserver.log
 
 # local env files
 .env*.local
@@ -35,3 +36,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local artifacts
+*.pptx
+*.wav
+chat-payload.json
+package-lock.json

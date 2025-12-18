@@ -7,6 +7,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { motion, AnimatePresence } from "framer-motion";
+import { Markdown } from "@/components/Markdown";
 
 interface ChatInterfaceProps {
   messages: Message[];
@@ -74,7 +75,11 @@ export function ChatInterface({
                       ? 'bg-black text-white rounded-tr-sm' 
                       : 'bg-white text-black rounded-tl-sm border border-gray-200 shadow-sm'
                   }`}>
-                    <p className="text-sm leading-relaxed whitespace-pre-wrap">{message.content}</p>
+                    {message.role === "user" ? (
+                      <p className="text-sm leading-relaxed whitespace-pre-wrap">{message.content}</p>
+                    ) : (
+                      <Markdown content={message.content} citations={message.citations} />
+                    )}
                   </div>
                 </motion.div>
               ))}
@@ -92,14 +97,14 @@ export function ChatInterface({
                     <Sparkles className="h-3 w-3 text-black" />
                     <span className="text-xs font-medium uppercase tracking-wider text-black">Generating</span>
                   </div>
-                  <p className="text-sm leading-relaxed whitespace-pre-wrap">
-                    {streamingContent}
+                  <div className="relative">
+                    <Markdown content={streamingContent} />
                     <motion.span
                       animate={{ opacity: [0, 1, 0] }}
                       transition={{ repeat: Infinity, duration: 0.8 }}
                       className="inline-block w-1.5 h-4 ml-1 bg-black align-middle"
                     />
-                  </p>
+                  </div>
                 </div>
               </motion.div>
             )}

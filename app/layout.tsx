@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { DM_Mono, Manrope } from "next/font/google";
+import "katex/dist/katex.min.css";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
+import { ChunkLoadRecovery } from "@/components/ChunkLoadRecovery";
+import { DevErrorLogger } from "@/components/DevErrorLogger";
 
 const manrope = Manrope({
   subsets: ["latin"],
@@ -33,6 +36,8 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={`${manrope.variable} ${dmMono.variable}`}>
+        <ChunkLoadRecovery />
+        {process.env.NODE_ENV === "development" ? <DevErrorLogger /> : null}
         {children}
         <Toaster />
       </body>

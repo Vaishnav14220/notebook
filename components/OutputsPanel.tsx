@@ -1,64 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
-import { Play, Pause, FileText, Share2, Download, Loader2, ChevronDown, ChevronUp } from "lucide-react";
+import { Play, Pause, Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { MindMap } from "./MindMap";
+import { Markdown } from "@/components/Markdown";
 
-function FormattedSummary({ text }: { text: string }) {
-  const [expanded, setExpanded] = useState(false);
-  
-  if (!text) return <p className="text-gray-400 italic text-sm">Summary will appear here after analysis...</p>;
-
-  // Normalize newlines and split
-  const lines = text.split('\n').filter(line => line.trim() !== '');
-  const shouldTruncate = lines.length > 5;
-  const displayedLines = expanded || !shouldTruncate ? lines : lines.slice(0, 5);
-
-  return (
-    <div className="space-y-3">
-      <div className="space-y-2">
-        {displayedLines.map((line, i) => {
-          const trimmed = line.trim();
-          
-          // Heading (bold with **)
-          if (trimmed.includes('**')) {
-             const cleanLine = trimmed.replace(/\*\*/g, '').replace(/^#+\s*/, '').replace(/:$/, ''); 
-             return <h4 key={i} className="font-bold text-black mt-4 first:mt-0 mb-1 text-sm uppercase tracking-wide">{cleanLine}</h4>
-          }
-          
-          // Bullet point
-          if (trimmed.startsWith('-') || trimmed.startsWith('* ')) {
-              const content = trimmed.replace(/^[-*]\s*/, '');
-              return (
-                  <div key={i} className="flex gap-2 text-sm text-gray-700 ml-2 items-start">
-                      <span className="text-black mt-2 h-1 w-1 rounded-full bg-black shrink-0" />
-                      <span className="leading-relaxed">{content}</span>
-                  </div>
-              )
-          }
-          
-          // Regular paragraph
-          return <p key={i} className="text-sm text-gray-700 leading-relaxed">{trimmed}</p>
-        })}
-      </div>
-      
-      {shouldTruncate && (
-        <button 
-            onClick={() => setExpanded(!expanded)}
-            className="flex items-center gap-1 text-xs font-medium text-gray-500 hover:text-black mt-2 transition-colors"
-        >
-            {expanded ? (
-                <>Show Less <ChevronUp className="h-3 w-3" /></>
-            ) : (
-                <>Read More <ChevronDown className="h-3 w-3" /></>
-            )}
-        </button>
-      )}
-    </div>
-  )
-}
+type AudioLanguage = "en" | "hi" | "de" | "it";
 
 interface OutputsPanelProps {
   summary: string | null;
@@ -67,9 +15,11 @@ interface OutputsPanelProps {
   mindmapData: any;
   isGeneratingAudio: boolean;
   isGeneratingSlides: boolean;
+  isGeneratingPptx?: boolean;
   isGeneratingMindmap: boolean;
-  onGenerateAudio: () => void;
+  onGenerateAudio: (mode?: "narration" | "podcast", language?: AudioLanguage) => void;
   onGenerateSlides: () => void;
+  onDownloadPptx?: () => void;
   onGenerateMindmap: () => void;
 }
 
@@ -80,23 +30,32 @@ export function OutputsPanel({
   mindmapData,
   isGeneratingAudio,
   isGeneratingSlides,
+  isGeneratingPptx,
   isGeneratingMindmap,
   onGenerateAudio,
   onGenerateSlides,
+  onDownloadPptx,
   onGenerateMindmap,
 }: OutputsPanelProps) {
   const [isPlaying, setIsPlaying] = useState(false);
+  const [audioLanguage, setAudioLanguage] = useState<AudioLanguage>("en");
   const audioRef = React.useRef<HTMLAudioElement>(null);
 
   const togglePlay = () => {
-    if (audioRef.current) {
-      if (isPlaying) {
-        audioRef.current.pause();
-      } else {
-        audioRef.current.play();
-      }
-      setIsPlaying(!isPlaying);
+    const el = audioRef.current;
+    if (!el) return;
+
+    if (isPlaying) {
+      el.pause();
+      setIsPlaying(false);
+      return;
     }
+
+    // Ensure the element reloads the current blob URL before playing.
+    el.load();
+    el.play()
+      .then(() => setIsPlaying(true))
+      .catch(() => setIsPlaying(false));
   };
 
   const handleDownloadSlides = () => {
@@ -123,17 +82,38 @@ export function OutputsPanel({
       <section className="bg-gray-50 rounded-xl p-4 border border-gray-200">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-semibold text-black">Audio Overview</h3>
-          {!audioUrl && (
-            <Button 
-              size="sm" 
-              variant="outline" 
-              onClick={onGenerateAudio}
+          <div className="flex items-center gap-2">
+            <select
+              value={audioLanguage}
+              onChange={(e) => setAudioLanguage(e.target.value as AudioLanguage)}
+              className="h-8 rounded-md border border-gray-300 bg-white px-2 text-xs text-black"
+              aria-label="Audio language"
+              disabled={isGeneratingAudio}
+            >
+              <option value="en">English</option>
+              <option value="hi">Hindi</option>
+              <option value="de">German</option>
+              <option value="it">Italian</option>
+            </select>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => onGenerateAudio("narration", audioLanguage)}
               disabled={isGeneratingAudio}
               className="text-xs h-8 bg-black text-white hover:bg-gray-800 hover:text-white border-none"
             >
-              {isGeneratingAudio ? <Loader2 className="h-3 w-3 animate-spin" /> : "Generate"}
+              {isGeneratingAudio ? <Loader2 className="h-3 w-3 animate-spin" /> : "Narration"}
             </Button>
-          )}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => onGenerateAudio("podcast", audioLanguage)}
+              disabled={isGeneratingAudio}
+              className="text-xs h-8 bg-white text-black hover:bg-gray-100 border border-gray-300"
+            >
+              Podcast
+            </Button>
+          </div>
         </div>
         
         {audioUrl ? (
@@ -197,7 +177,11 @@ export function OutputsPanel({
       {/* Research Summary */}
       <section className="bg-gray-50 rounded-xl p-4 border border-gray-200">
         <h3 className="text-lg font-semibold text-black mb-2">Research Summary</h3>
-        <FormattedSummary text={summary || ""} />
+        {summary ? (
+          <Markdown content={summary} className="text-gray-800" />
+        ) : (
+          <p className="text-gray-400 italic text-sm">Summary will appear here after analysis...</p>
+        )}
       </section>
 
       {/* Slides Generation */}
@@ -214,6 +198,24 @@ export function OutputsPanel({
                 title="Download as Markdown"
               >
                 <Download className="h-4 w-4" />
+              </Button>
+            )}
+            {slides.length > 0 && onDownloadPptx && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={onDownloadPptx}
+                disabled={!!isGeneratingPptx}
+                className="text-xs h-8 bg-white text-black hover:bg-gray-100 border border-gray-300"
+                title="Download as PPTX (Gemini 3 image generation)"
+              >
+                {isGeneratingPptx ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <>
+                    <Download className="h-4 w-4 mr-1" /> PPTX
+                  </>
+                )}
               </Button>
             )}
             <Button 
@@ -235,7 +237,7 @@ export function OutputsPanel({
                         <h4 className="text-[10px] font-bold text-black truncate">{slide.title}</h4>
                         <ul className="mt-1 space-y-0.5">
                             {slide.bullets.slice(0,3).map((b: string, j: number) => (
-                                <li key={j} className="text-[8px] text-gray-600 truncate">• {b}</li>
+                                <li key={j} className="text-[8px] text-gray-600 truncate">- {b}</li>
                             ))}
                         </ul>
                     </div>

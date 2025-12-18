@@ -13,8 +13,8 @@ A powerful research assistant built with Next.js 15, React 19, and Hyperbrowser.
 - **Deep Research Analysis**:
   - **AI Research Summary**: Generates comprehensive summaries with key insights 
   - **Interactive Mindmap**: Visualizes relationships between concepts using React Flow.
-  - **Audio Overview**: Generates a podcast-style audio summary (`ElevenLabs`).
-  - **Presentation Slides**: Auto-generates slide decks from your sources 
+  - **Audio Overview**: Generates narration or a podcast-style audio overview (Gemini native TTS).
+  - **Presentation Slides**: Auto-generates slide decks from your sources (with PPTX export)
 - **Interactive Chat**: Ask questions about your sources with streaming AI responses
 
 
@@ -24,9 +24,11 @@ A powerful research assistant built with Next.js 15, React 19, and Hyperbrowser.
 - **UI Library**: React 19, Tailwind CSS, shadcn/ui, Framer Motion
 - **Web Scraping**: [Hyperbrowser SDK](https://hyperbrowser.ai)
 - **AI Models**: 
-  - **OpenAI**: `gpt-5-nano` (Chat), `gpt-4o-mini` (Summary, Mindmap)
-  - **Google Gemini**: `gemini-3-pro-image-preview` (Slides)
-  - **ElevenLabs**: `eleven_turbo_v2_5` (Audio)
+  - **Google Gemini**:
+    - `gemini-3-flash-preview` (Chat)
+    - `gemini-3-pro-preview` (Summary, Mindmap, Slides outline, PPTX enrichment)
+    - `gemini-3-pro-image-preview` (Slide image generation for PPTX export)
+    - `gemini-2.5-*-preview-tts` (Audio overview + multi-speaker podcast)
 - **Visualization**: React Flow (Mindmaps)
 - **PDF Processing**: `unpdf`
 
@@ -37,9 +39,7 @@ A powerful research assistant built with Next.js 15, React 19, and Hyperbrowser.
 You'll need API keys for the following services:
 
 1. **Hyperbrowser** - [Get API Key](https://hyperbrowser.ai) (Required for web scraping)
-2. **OpenAI** - [Get API Key](https://platform.openai.com) (Required for Chat, Summary, Mindmap)
-3. **Google Gemini** - [Get API Key](https://ai.google.dev) (Required for Slides)
-4. **ElevenLabs** - [Get API Key](https://elevenlabs.io) (Optional, for Audio)
+2. **Google Gemini** - [Get API Key](https://ai.google.dev) (Required for chat, summaries, mindmaps, slides, and audio)
 
 ### Installation
 
@@ -67,14 +67,8 @@ You'll need API keys for the following services:
    # Hyperbrowser API Key
    HYPERBROWSER_API_KEY=your_hyperbrowser_key
 
-   # OpenAI API Key
-   OPENAI_API_KEY=your_openai_key
-
    # Google Gemini API Key
    GEMINI_API_KEY=your_gemini_key
-
-   # ElevenLabs API Key (Optional)
-   ELEVENLABS_API_KEY=your_elevenlabs_key
    ```
 
 4. **Run the development server**:

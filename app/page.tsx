@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Navbar } from "@/components/Navbar";
 import { SourcesPanel } from "@/components/SourcesPanel";
 import { ChatInterface } from "@/components/ChatInterface";
@@ -8,8 +8,45 @@ import { OutputsPanel } from "@/components/OutputsPanel";
 import { Source, Message } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 
+let didInitFileSearchStore = false;
+
 export default function Home() {
   const { toast } = useToast();
+
+  const toSpeechText = (input: string) => {
+    // Convert Markdown-ish content into something that sounds reasonable when read aloud.
+    // Keep line-level separation by converting newlines into sentence breaks.
+    let text = input.replace(/\r\n/g, "\n");
+
+    // Remove fenced code blocks entirely (they sound awful in TTS).
+    text = text.replace(/```[\s\S]*?```/g, " ");
+
+    // Links: keep visible text; Images: drop.
+    text = text.replace(/!\[[^\]]*?\]\([^)]+?\)/g, " ");
+    text = text.replace(/\[([^\]]+?)\]\([^)]+?\)/g, "$1");
+
+    // Inline code: keep content.
+    text = text.replace(/`([^`]+?)`/g, "$1");
+
+    // Headings + list markers: keep the content, drop the markers.
+    text = text.replace(/^\s{0,3}#{1,6}\s+/gm, "");
+    text = text.replace(/^\s*[-*+]\s+/gm, "");
+    text = text.replace(/^\s*\d+\.\s+/gm, "");
+
+    // Basic emphasis markers.
+    text = text.replace(/\*\*([^*]+?)\*\*/g, "$1");
+    text = text.replace(/\*([^*]+?)\*/g, "$1");
+    text = text.replace(/__([^_]+?)__/g, "$1");
+    text = text.replace(/_([^_]+?)_/g, "$1");
+
+    // Inline citations like [1] [2].
+    text = text.replace(/\[(\d+)\]/g, "");
+
+    // Sentence breaks.
+    text = text.replace(/\n{2,}/g, "\n").replace(/\n/g, ". ");
+
+    return text.replace(/\s+/g, " ").trim();
+  };
   
   // State
   const [sources, setSources] = useState<Source[]>([]);
@@ -18,6 +55,7 @@ export default function Home() {
   const [slides, setSlides] = useState<any[]>([]);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [mindmapData, setMindmapData] = useState<any>(null);
+  const [fileSearchStoreName, setFileSearchStoreName] = useState<string | null>(null);
   
   // Loading States
   const [isScraping, setIsScraping] = useState(false);
@@ -25,7 +63,29 @@ export default function Home() {
   const [streamingContent, setStreamingContent] = useState("");
   const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
   const [isGeneratingSlides, setIsGeneratingSlides] = useState(false);
+  const [isGeneratingPptx, setIsGeneratingPptx] = useState(false);
   const [isGeneratingMindmap, setIsGeneratingMindmap] = useState(false);
+
+  // Initialize File Search Store
+  useEffect(() => {
+    // Next.js dev StrictMode and Fast Refresh can run effects more than once; guard to prevent duplicate calls.
+    if (didInitFileSearchStore) return;
+    didInitFileSearchStore = true;
+
+    const controller = new AbortController();
+
+    fetch("/api/file-search-store", { signal: controller.signal })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.name) setFileSearchStoreName(data.name);
+      })
+      .catch((err) => {
+        if (err?.name === "AbortError") return;
+        console.error("[FileSearch] Init failed:", err);
+      });
+
+    return () => controller.abort();
+  }, []);
 
   // Handlers
   const generateSummary = async (currentSources: Source[]) => {
@@ -66,6 +126,39 @@ export default function Home() {
     }
   };
 
+  const getNarrationText = async (): Promise<string | null> => {
+    const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant")?.content;
+    const currentSummary = summary && summary !== "Generating summary..." ? summary : null;
+
+    if (currentSummary) return currentSummary;
+    if (lastAssistant) return lastAssistant;
+
+    const successfulSources = sources.filter((s) => s.status === "success");
+    if (successfulSources.length === 0) return null;
+
+    const context = successfulSources
+      .map((s) => `Title: ${s.title}\nContent: ${s.text?.slice(0, 2000)}`)
+      .join("\n\n");
+
+    if (!context) return null;
+
+    // Generate a short narration summary on-demand, so Audio Overview works even before "Analyze All".
+    setSummary((prev) => prev ?? "Generating summary...");
+
+    const res = await fetch("/api/summary", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ context }),
+    });
+
+    const data = await res.json().catch(() => ({} as any));
+    if (!res.ok) throw new Error(data?.error || "Failed to generate summary");
+    if (!data?.summary) throw new Error("No summary returned from API");
+
+    setSummary(data.summary);
+    return data.summary as string;
+  };
+
   const handleAddUrl = async (url: string) => {
     setIsScraping(true);
     const tempId = `source-${Date.now()}`;
@@ -95,7 +188,8 @@ export default function Home() {
             status: "success" as const, 
             title: data.title, 
             content: data.content,
-            text: data.text 
+            text: data.text,
+            fileSearchDocumentName: data.fileSearchDocumentName
       };
 
       setSources(prev => prev.map(s => s.id === tempId ? updatedSource : s));
@@ -151,6 +245,7 @@ export default function Home() {
         title: data.title || file.name,
         text: data.text,
         content: data.content,
+        fileSearchDocumentName: data.fileSearchDocumentName,
       };
 
       setSources(prev => prev.map(s => s.id === tempId ? updatedSource : s));
@@ -206,31 +301,24 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           messages: [...messages, newMessage].map(m => ({ role: m.role, content: m.content })),
-          context
+          context,
+          fileSearchStoreName,
+          sources: sources
+            .filter((s) => s.status === "success")
+            .map((s) => ({ title: s.title, uri: s.url })),
         }),
       });
 
-      if (!response.ok || !response.body) throw new Error("Chat failed");
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let fullResponse = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const text = decoder.decode(value);
-        fullResponse += text;
-        setStreamingContent(prev => prev + text);
-      }
+      const data = await response.json().catch(() => ({} as any));
+      if (!response.ok) throw new Error(data?.error || "Chat failed");
 
       setMessages(prev => [...prev, {
         id: `msg-ai-${Date.now()}`,
         role: "assistant",
-        content: fullResponse,
+        content: data.content || "",
+        citations: data.citations || [],
         timestamp: Date.now(),
       }]);
-      setStreamingContent("");
 
     } catch (error) {
       console.error(error);
@@ -240,21 +328,47 @@ export default function Home() {
     }
   };
 
-  const handleGenerateAudio = async () => {
-    if (!summary && messages.length === 0) {
-        toast({ title: "Nothing to generate audio from", description: "Add sources or chat first." });
-        return;
-    }
-    
+  const handleGenerateAudio = async (
+    mode: "narration" | "podcast" = "narration",
+    language: "en" | "hi" | "de" | "it" = "en"
+  ) => {
     setIsGeneratingAudio(true);
     try {
-        const textToSpeak = summary || messages[messages.length - 1]?.content || "No content available.";
-        
-        const res = await fetch("/api/audio", {
+        const narration = await getNarrationText();
+        const textToSpeakRaw = narration || "";
+        const textToSpeak = textToSpeakRaw ? toSpeechText(textToSpeakRaw) : "";
+        if (!textToSpeak) {
+          toast({
+            title: "Nothing to narrate",
+            description: "Generate a summary or ask a question first.",
+          });
+          return;
+        }
+
+        const MAX_TTS_CHARS = 6000; // keep latency reasonable; TTS models support long context but can be slow.
+
+        const payload = JSON.stringify({
+          text: textToSpeak.slice(0, MAX_TTS_CHARS),
+          voiceName: "Kore",
+          mode,
+          language,
+        });
+
+        const postAudio = async () =>
+          fetch("/api/audio", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: textToSpeak.slice(0, 1000) }), // Limit length for demo
-        });
+            body: payload,
+          });
+
+        let res: Response;
+        try {
+          res = await postAudio();
+        } catch (err) {
+          // Dev server can restart mid-request; retry once for transient connection resets.
+          await new Promise((r) => setTimeout(r, 500));
+          res = await postAudio();
+        }
 
         if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -264,10 +378,13 @@ export default function Home() {
         throw new Error(data.error || "Audio generation failed");
       }
 
-        const blob = await res.blob();
+        // Get the Content-Type from response headers
+        const contentType = res.headers.get("Content-Type") || "audio/wav";
+        const arrayBuffer = await res.arrayBuffer();
+        const blob = new Blob([arrayBuffer], { type: contentType });
         const url = URL.createObjectURL(blob);
         setAudioUrl(url);
-        toast({ title: "Audio generated" });
+        toast({ title: mode === "podcast" ? "Podcast audio generated" : "Audio generated" });
     } catch (error) {
         console.error(error);
         toast({ 
@@ -307,6 +424,62 @@ export default function Home() {
         toast({ title: "Failed to generate slides", variant: "destructive" });
     } finally {
         setIsGeneratingSlides(false);
+    }
+  };
+
+  const handleDownloadPptx = async () => {
+    if (slides.length === 0) {
+      toast({ title: "No slides available", description: "Generate slides first." });
+      return;
+    }
+
+    setIsGeneratingPptx(true);
+    try {
+      const res = await fetch("/api/pptx", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: "HyperbookLM Presentation",
+          slides,
+          sources,
+        }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error || "Failed to generate PPTX");
+      }
+
+      const contentType =
+        res.headers.get("Content-Type") ||
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+      const disposition = res.headers.get("Content-Disposition") || "";
+      const filenameMatch = /filename=\"?([^\";]+)\"?/i.exec(disposition);
+      const filename = filenameMatch?.[1] || "presentation.pptx";
+
+      const buf = await res.arrayBuffer();
+      const blob = new Blob([buf], { type: contentType });
+      const url = URL.createObjectURL(blob);
+
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+
+      // Let the browser start the download before revoking.
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      toast({ title: "PPTX downloaded" });
+    } catch (error) {
+      console.error(error);
+      toast({
+        title: "Failed to generate PPTX",
+        description: error instanceof Error ? error.message : "Unknown error",
+        variant: "destructive",
+      });
+    } finally {
+      setIsGeneratingPptx(false);
     }
   };
 
@@ -410,9 +583,11 @@ export default function Home() {
                 mindmapData={mindmapData}
                 isGeneratingAudio={isGeneratingAudio}
                 isGeneratingSlides={isGeneratingSlides}
+                isGeneratingPptx={isGeneratingPptx}
                 isGeneratingMindmap={isGeneratingMindmap}
                 onGenerateAudio={handleGenerateAudio}
                 onGenerateSlides={handleGenerateSlides}
+                onDownloadPptx={handleDownloadPptx}
                 onGenerateMindmap={handleGenerateMindmap}
             />
           </div>
